@@ -22,7 +22,6 @@ yarn.lock
 
 # pnpm
 shrinkwrap.yaml
-pnpm-lock.yaml
 pnpm-debug.log
 
 # Output of 'npm pack'

@@ -37,9 +37,10 @@ const pluginValidate: PluginValidate = (completion) => {
 
 本项目使用 GitHub Actions 发布到 npm。发布流程如下：
 
-1. 将更改合并到 `main`
-2. 在 GitHub Actions 中手动运行 `Bump Version and Publish to NPM`，填写版本号（例如 `1.2.0`）和标签说明
-3. 该 workflow 会更新 `package.json` 中的版本号并发布到 npm，发布成功后提交版本号并推送对应的 Git 标签
+1. 开一个 PR，把 `package.json` 中的 `version` 改为新版本号（例如 `1.2.1`）
+2. 合并该 PR 后，`Release` workflow 会通过 npm trusted publishing 发布到 npm，然后在合并提交上创建 `v<版本号>` 标签和 GitHub Release
+
+`main` 上的推送只要版本号已在 npm 上就不会发布。发布中途失败时，重新运行失败的那次 workflow run，它会跳过已完成的步骤。
 
 ### 手动发布
 

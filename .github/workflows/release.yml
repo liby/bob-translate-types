@@ -1,77 +1,81 @@
-name: Bump Version and Publish to NPM
+name: Release
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
-    inputs:
-      version:
-        description: 'Tag version (e.g., 1.0.0 or v1.0.0)'
-        required: true
-      message:
-        description: 'Tag message'
-        required: true
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
 
     permissions:
       contents: write
-      packages: write
+      id-token: write
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      # Trusted publishing needs npm 11.5.1 or later, which Node 24 bundles.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          fetch-depth: 0
+          node-version: 24
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
 
-      - name: Set up Git
+      # Publish when this version is not on npm yet. When it is, finish the
+      # tag and release only if npm recorded this commit as its source, so a
+      # rerun after a partial failure completes the release while later
+      # merges that leave the version unchanged do nothing.
+      - name: Determine release state
+        id: state
         run: |
-          git config --global user.name 'GitHub Actions[bot]'
-          git config --global user.email 'github-actions[bot]@users.noreply.github.com'
-
-      - name: Determine tag version
-        id: determine_version
-        run: |
-          VERSION="${{ github.event.inputs.version }}"
-          if [[ $VERSION != v* ]]; then
-            TAG_VERSION="v$VERSION"
+          NAME=$(node -p "require('./package.json').name")
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [ -z "$(npm view "$NAME@$VERSION" version 2>/dev/null)" ]; then
+            echo "Publishing $NAME@$VERSION."
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          elif [ "$(npm view "$NAME@$VERSION" gitHead)" = "$GITHUB_SHA" ]; then
+            echo "$NAME@$VERSION is already published from this commit; finishing the tag and release."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "release=true" >> "$GITHUB_OUTPUT"
           else
-            TAG_VERSION="$VERSION"
-            VERSION="${VERSION#v}"
+            echo "$NAME@$VERSION is already published; nothing to release."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "release=false" >> "$GITHUB_OUTPUT"
           fi
-          echo "TAG_VERSION=$TAG_VERSION" >> $GITHUB_ENV
-          echo "VERSION=$VERSION" >> $GITHUB_ENV
-
-      - name: Update package.json version
-        run: |
-          npx json -I -f package.json -e "this.version='${{ env.VERSION }}'"
-
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          registry-url: 'https://registry.npmjs.org/'
 
       - name: Install dependencies
-        run: pnpm install
-      - name: Run type check
-        run: pnpm run prepublishOnly
+        if: steps.state.outputs.publish == 'true'
+        run: pnpm install --frozen-lockfile
 
-      - name: Publish to NPM
-        run: pnpm publish --no-git-checks
+      # pnpm 10 has no OIDC support of its own, so npm publishes. Its
+      # `prepublishOnly` script runs the type check first.
+      - name: Publish to npm
+        if: steps.state.outputs.publish == 'true'
+        run: npm publish
+
+      - name: Create tag and GitHub release
+        if: steps.state.outputs.release == 'true'
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-
-      - name: Commit files
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.state.outputs.version }}
         run: |
-          git add package.json
-          git commit -m "chore: bump version to ${{ env.VERSION }}"
-
-      - name: Create tag
-        run: |
-          git tag -a "${{ env.TAG_VERSION }}" -m "${{ github.event.inputs.message }}"
-
-      - name: Push changes
-        uses: ad-m/github-push-action@master
-        with:
-          github_token: ${{ github.token }}
-          branch: ${{ github.ref }}
-          tags: true
+          if TAGGED=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha 2>/dev/null) && [ "$TAGGED" != "$GITHUB_SHA" ]; then
+            echo "::error::$TAG already points to another commit."
+            exit 1
+          fi
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "Release $TAG already exists."
+          else
+            gh release create "$TAG" --target "$GITHUB_SHA" --generate-notes
+          fi
