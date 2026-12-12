@@ -41,20 +41,3 @@ const pluginValidate: PluginValidate = (completion) => {
 2. 合并该 PR 后，`Release` workflow 会通过 npm trusted publishing 发布到 npm，然后在合并提交上创建 `v<版本号>` 标签和 GitHub Release
 
 `main` 上的推送只要版本号已在 npm 上就不会发布。发布中途失败时，重新运行失败的那次 workflow run，它会跳过已完成的步骤。
-
-### 手动发布
-
-如需手动发布，请按照以下步骤操作：
-
-```bash
-# 安装依赖
-pnpm install
-
-# 运行类型检查
-pnpm run prepublishOnly
-
-# 发布到NPM
-pnpm publish
-```
-
-需要确保您有正确的NPM权限来发布此包。
