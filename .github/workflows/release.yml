@@ -30,7 +30,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
           package-manager-cache: false
 
       - name: Determine release state
@@ -41,10 +41,15 @@ jobs:
           VERSION=$(node -p "require('./package.json').version")
           TAG="v$VERSION"
 
-          if [ -z "$(npm view "$NAME@$VERSION" version 2>/dev/null)" ]; then
+          SOURCE=$(curl -fsS --retry 3 "https://registry.npmjs.org/${NAME/\//%2F}" |
+            jq -er --arg version "$VERSION" '
+              .versions | objects |
+              if has($version) then .[$version].gitHead // "unknown" else "unpublished" end
+            ')
+          if [ "$SOURCE" = unpublished ]; then
             echo "Publishing $NAME@$VERSION."
             PUBLISH=true RELEASE=true
-          elif [ "$(npm view "$NAME@$VERSION" gitHead)" = "$GITHUB_SHA" ]; then
+          elif [ "$SOURCE" = "$GITHUB_SHA" ]; then
             echo "$NAME@$VERSION is already published from this commit; finishing the tag and release."
             PUBLISH=false RELEASE=true
           else
@@ -88,15 +93,14 @@ jobs:
         with:
           persist-credentials: false
 
-      # Trusted publishing needs npm 11.5.1 or later, which Node 24 bundles.
+      # Trusted publishing needs npm 11.5.1 or later.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
           registry-url: 'https://registry.npmjs.org'
           package-manager-cache: false
 
-      # pnpm 10 has no OIDC support of its own, so npm publishes. The verify
-      # job already ran the `prepublishOnly` type check.
+      # The verify job runs the `prepublishOnly` type check without publish permissions.
       - name: Publish to npm
         if: needs.verify.outputs.publish == 'true'
         run: npm publish --ignore-scripts
