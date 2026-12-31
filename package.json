@@ -19,8 +19,8 @@
   "repository": "liby/bob-translate-types",
   "author": "Bryan Lee <38807139+liby@users.noreply.github.com>",
   "license": "MIT",
-  "packageManager": "pnpm@10.10.0",
+  "packageManager": "pnpm@12.31.0",
   "devDependencies": {
-    "typescript": "5.8.3"
+    "typescript": "7.1.2"
   }
 }
